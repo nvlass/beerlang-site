@@ -206,7 +206,6 @@ The VM uses single-byte opcodes with little-endian operands. All currently imple
 | `0x01` | `POP` | `a →` | Discard top of stack |
 | `0x02` | `DUP` | `a → a a` | Duplicate top |
 | `0x03` | `SWAP` | `a b → b a` | Swap top two |
-| `0x04` | `OVER` | `a b → a b a` | Copy second to top |
 
 ### Constants & Literals
 
@@ -238,10 +237,8 @@ The VM uses single-byte opcodes with little-endian operands. All currently imple
 | `0x32` | `MUL` | `a b → (a*b)` | |
 | `0x33` | `DIV` | `a b → (a/b)` | |
 | `0x35` | `NEG` | `a → -a` | Negate |
-| `0x36` | `INC` | `a → (a+1)` | Increment |
-| `0x37` | `DEC` | `a → (a-1)` | Decrement |
 
-`mod` and `rem` are native functions, not opcodes.
+`mod`, `rem`, `inc` and `dec` are native functions, not opcodes. (`0x04 OVER`, `0x36 INC` and `0x37 DEC` are reserved: `disasm` knows their names, but the VM doesn't execute them and the verifier rejects them.)
 
 ### Comparison
 
@@ -275,6 +272,8 @@ The VM uses single-byte opcodes with little-endian operands. All currently imple
 | `0x71` | `POP_HANDLER` | — | Remove the top handler (normal exit from `try` block) |
 | `0x72` | `THROW` | — | Pop a map value and throw it as an exception |
 | `0x73` | `LOAD_EXCEPTION` | — | Push the current exception onto the stack (inside `catch`) |
+| `0x74` | `PUSH_FINALLY` | `u32` handler_pc | Push a `finally` handler; an interrupt unwinds to these, skipping catches |
+| `0x75` | `PUSH_INTERRUPT_CATCH` | `u32` catch_pc | Push a handler that only takes the interrupt — `(catch :interrupt e ...)` |
 
 Only hash maps can be thrown. `(throw {:type :oops :msg "..."})`.
 
@@ -283,6 +282,16 @@ Only hash maps can be thrown. `(throw {:type :oops :msg "..."})`.
 | Opcode | Instruction | Operands | Description |
 |--------|-------------|----------|-------------|
 | `0x80` | `MAKE_CLOSURE` | `u32` code_offset, `u16` n_locals, `u16` n_closed, `u16` arity, `u16` name_idx | Create a closure. `n_closed` captured values are popped from the stack. |
+
+### Tasks & Channels
+
+| Opcode | Instruction | Operand | Description |
+|--------|-------------|---------|-------------|
+| `0x90` | `YIELD` | — | Give the scheduler a chance to run other tasks |
+| `0x91` | `SPAWN` | `u16` argc | Pop a function and its args, push a new Task |
+| `0x92` | `AWAIT` | — | Pop a Task, push its result (parks until it is done) |
+| `0x93` | `CHAN_SEND` | — | Pop a value and a channel, send (may park) |
+| `0x94` | `CHAN_RECV` | — | Pop a channel, push the received value (may park) |
 
 ---
 
@@ -306,5 +315,13 @@ Jump offsets are relative to the byte **after** the full instruction (i.e. after
 **Why stack-based?** The instruction set is deliberately simple — it fits in L2/L3 cache alongside the code it's executing. Stack machines avoid register allocation entirely, which keeps the compiler straightforward.
 
 **Why so few opcodes?** Everything else is a native function. `mod`, `rem`, `<=`, `>=`, collection operations — they're all Beerlang functions called through `CALL`/`TAIL_CALL`. Opcodes are only warranted when measurements prove a critical hot path needs them.
+
+**Preemption at safe points.** Tasks are cooperative, but a task never has to call `yield` to share the CPU: the VM counts down at jumps and function entry and yields there when the quantum runs out. I/O and channel operations park the task, not the OS thread.
+
+**A verifier instead of runtime checks.** Bytecode is checked once before it runs (known opcodes, operand sizes, jump and catch targets, constant indices; `asm` output included), so the release build's dispatch loop skips those checks on every instruction.
+
+**Multi-arity functions** are a single function object with an arity table; `CALL` picks the arity by argument count, with no extra dispatch in beerlang. The value stack, call frames and exception handlers grow on demand.
+
+**Calling a Var.** `#'f` puts the Var itself in the constant pool; `CALL` on a Var calls its current value, so a function stored as `#'f` sees later redefinitions.
 
 **`TAIL_CALL` vs `CALL`** — The compiler detects tail position automatically. A call in tail position emits `TAIL_CALL` instead of `CALL` + `RETURN`, reusing the current stack frame. This makes tail-recursive functions use constant stack space, and you can verify it fired with `disasm`.

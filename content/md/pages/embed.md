@@ -7,9 +7,10 @@
 
 ## Embedding Beerlang in C
 
-`libbeerlang` is a static library that lets you embed the full Beerlang runtime
-inside any C application — expose a scripting layer, run policy code, or drive
-automation without spawning a subprocess.
+`libbeerlang` is the Beerlang runtime as a static library: run Beerlang inside
+any C program, call it from C, and expose C functions to it. The same runtime
+runs in the browser (the REPL on the home page is WASM) and bare-metal in
+[Beer/OS](https://github.com/nvlass/beeros).
 
 ### Build the library
 
@@ -27,110 +28,113 @@ gcc -Ibeerlang/include myapp.c \
     -lm -lpthread -o myapp
 ```
 
-### The API (`include/beer.h`)
-
-```c
-#include "beer.h"
-
-/* Initialise the runtime (call once). */
-void beer_init(void);
-
-/* Evaluate a source string; result written to *out_val.
- * Returns 0 on success, non-zero on error.
- * error_out (if non-NULL) receives a malloc'd error string on failure. */
-int beer_run_source(const char* source,
-                    BeerValue*  out_val,
-                    char**      error_out);
-
-/* Call a named function in the current namespace.
- * argc/argv are Beerlang values constructed via the helpers below. */
-BeerValue beer_call(const char* fn_name, int argc, BeerValue* argv);
-
-/* Value constructors */
-BeerValue beer_int(int64_t n);
-BeerValue beer_float(double d);
-BeerValue beer_string(const char* s);
-BeerValue beer_bool(int b);      /* 0 → false, non-zero → true */
-BeerValue beer_nil(void);
-
-/* Value accessors */
-int       beer_is_nil(BeerValue v);
-int       beer_is_bool(BeerValue v);
-int       beer_is_int(BeerValue v);
-int       beer_is_float(BeerValue v);
-int       beer_is_string(BeerValue v);
-int64_t   beer_to_int(BeerValue v);
-double    beer_to_float(BeerValue v);
-const char* beer_to_string(BeerValue v);   /* valid until next GC cycle */
-
-/* Shut down the runtime and free all resources. */
-void beer_shutdown(void);
-```
-
 ### Minimal example
 
 ```c
 #include <stdio.h>
 #include "beer.h"
 
+static BeerValue greet(BeerVM* vm, int argc, BeerValue* argv) {
+    printf("Hello from C, %s!\n", beer_to_cstring(argv[0]));
+    return beer_nil();
+}
+
 int main(void) {
-    beer_init();
+    BeerState* B = beer_open();
+    beer_register(B, "user", "greet", greet);       /* C function, callable from beerlang */
+    beer_do_string(B, "(defn square [x] (* x x)) (greet \"world\")");
 
-    BeerValue result;
-    char*     err = NULL;
+    BeerValue sq  = beer_lookup(B, "square");       /* beerlang function, callable from C */
+    BeerValue arg = beer_int(7);
+    BeerValue r   = beer_call(B, sq, 1, &arg);
+    printf("%lld\n", (long long)beer_to_int(r));   /* 49 */
 
-    if (beer_run_source("(+ 1 2)", &result, &err) == 0) {
-        printf("result: %lld\n", beer_to_int(result));   /* → 3 */
-    } else {
-        fprintf(stderr, "error: %s\n", err);
-        free(err);
-    }
-
-    beer_shutdown();
-    return 0;
+    beer_release(r);
+    beer_release(sq);
+    beer_close(B);
 }
 ```
 
-Build and run the bundled demo:
+`examples/embed.c` in the repository is a complete example:
 
 ```bash
 make embed          # → bin/embed
 ./bin/embed
 ```
 
-### Registering native functions
+### The API (`include/beer.h`)
 
-You can expose C functions to Beerlang scripts:
+**Lifecycle**
 
-```c
-#include "beer.h"
-#include "native.h"
-#include "namespace.h"
-#include "symbol.h"
+| Function | Description |
+|----------|-------------|
+| `BeerState* beer_open(void)` | Start the runtime: namespaces, natives, scheduler, `core.beer` |
+| `void beer_close(BeerState* B)` | Shut it down |
+| `void beer_add_load_path(B, path)` | Add a library directory (like `BEERPATH`) |
 
-static Value my_add(VM* vm, int argc, Value* argv) {
-    (void)vm;
-    if (argc != 2 || !is_fixnum(argv[0]) || !is_fixnum(argv[1]))
-        return VALUE_NIL;
-    return make_fixnum(untag_fixnum(argv[0]) + untag_fixnum(argv[1]));
-}
+**Running code**
 
-/* Call after beer_init(), before running any scripts. */
-void register_my_natives(void) {
-    Namespace* ns = namespace_registry_get_or_create(
-        global_namespace_registry, "myapp");
-    Value sym = symbol_intern("add");
-    Value fn  = native_function_new(2, my_add, "add");
-    namespace_define(ns, sym, fn);
-    object_release(fn);
-}
+| Function | Description |
+|----------|-------------|
+| `int beer_do_string(B, src)` | Run every form in `src`; 0 on success, 1 on error |
+| `int beer_do_file(B, path)` | Same for a file |
+| `BeerValue beer_eval_expr(B, expr)` | Evaluate one expression and return its value |
+| `BeerValue beer_lookup(B, "ns/name")` | A var's value (unqualified: `beer.core`, then `user`) |
+| `BeerValue beer_call(B, fn, argc, argv)` | Call a Beerlang function |
+| `void beer_register(B, ns, name, fn)` | Expose a C function `BeerValue fn(BeerVM*, int, BeerValue*)` |
+| `void beer_run(B)` | Run spawned tasks to completion (`beer_do_*` already does) |
+| `const char* beer_error(B)` / `beer_clear_error(B)` | The last error message |
+| `void beer_vm_error(vm, msg)` | Throw a catchable error from a native |
+
+**Values**
+
+- Constructors: `beer_int`, `beer_float`, `beer_bool`, `beer_nil`, `beer_string`,
+  `beer_keyword`, `beer_symbol`
+- Predicates: `beer_is_nil`, `beer_is_int`, `beer_is_float`, `beer_is_bool`,
+  `beer_is_string`, `beer_is_keyword`, `beer_is_symbol`, `beer_is_map`,
+  `beer_is_vec`, `beer_is_list`
+- Accessors: `beer_to_int`, `beer_to_double`, `beer_to_bool`, `beer_to_cstring`,
+  `beer_length`, `beer_nth`, `beer_get`
+
+Values are reference counted. A value returned to you (`beer_eval_expr`,
+`beer_lookup`, `beer_call`, `beer_string`, ...) is yours: `beer_release` it
+when done, `beer_retain` to keep a borrowed one. Numbers, booleans, nil,
+keywords and symbols need neither.
+
+### Building the runtime into your own build
+
+`beerlang.mk` lists the runtime's sources and flags, so you can compile them
+as part of your project instead of linking `libbeerlang.a`. The host
+`Makefile`, the WASM build and embedders all include it:
+
+```make
+BEER_ROOT     := path/to/beerlang
+BEER_PLATFORM := none
+include $(BEER_ROOT)/beerlang.mk
+
+SRCS   += $(BEER_SRCS) $(BEER_VENDOR_SRCS)
+CFLAGS += $(BEER_CFLAGS)
 ```
 
-Then from Beerlang:
+| Switch | Values | Default | Selects |
+|--------|--------|---------|---------|
+| `BEER_PLATFORM` | `posix`, `none`, `embedder` | `posix` | `posix`: kqueue/epoll I/O. `none`: no fd readiness (WASM, bare metal). `embedder`: your own `reactor.h` (e.g. tasks waiting for IRQs) |
+| `BEER_NET` | `1`/`0` | `1` on posix | `beer.tcp`, `beer.udp` |
+| `BEER_SHELL` | `1`/`0` | `1` on posix | `beer.shell` |
+| `BEER_CRYPTO` | `1`/`0` | `1` | `beer.crypto` (SHA-256, HMAC, random bytes) |
+| `BEER_AOT` | `1`/`0` | `1` | `.beerc` bytecode files |
+| `BEER_CFFI` | `1`/`0` | `0` | `beer.ffi` (link libffi yourself) |
 
-```clojure
-(myapp/add 3 4)   ;=> 7
-```
+A switched-off feature is simply not registered; no stubs needed. The host
+build takes the same switches (`make BEER_NET=0`).
+
+The runtime offers hooks instead of patches: `beer.core/*fs*` routes `slurp`,
+`spit`, `load` and `require` through your own file system,
+`vm_request_interrupt()` stops the running task (safe from a signal or IRQ
+handler), `docs_register` gives your natives docstrings and arglists, and
+`binding` of `*ns*`/`*in*`/`*out*` runs several REPL sessions in one image.
+[`docs/EMBEDDING.md`](https://github.com/nvlass/beerlang/blob/main/docs/EMBEDDING.md)
+covers them all.
 
 ---
 
@@ -140,6 +144,9 @@ Then from Beerlang:
 at runtime, using [libffi](https://github.com/libffi/libffi) for ABI handling.
 
 ### Enable at build time
+
+The macOS and `-cffi` Linux [release builds](/install/) include `beer.ffi`
+(`beerlang --version` lists `cffi`). From source:
 
 ```bash
 make CFFI=1           # links -lffi, registers beer.ffi namespace

@@ -7,7 +7,7 @@
 All examples are in the [examples/](https://github.com/nvlass/beerlang/tree/main/examples) directory of the repository. Run any of them with:
 
 ```bash
-BEERPATH=lib ./bin/beerlang examples/<file>.beer
+beerlang examples/<file>.beer
 ```
 
 ---

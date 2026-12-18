@@ -19,6 +19,12 @@ Beerlang is an open-source LISP-family language implemented in C.
 
 The source is available on [GitHub](https://github.com/nvlass/beerlang) under the MIT license.
 
+### Beer/OS
+
+[Beer/OS](https://github.com/nvlass/beeros) runs the same Beerlang runtime
+bare-metal, with a desktop, an editor and live patching from the REPL. See the
+[home page](/) for a screenshot.
+
 ### Name
 
 The name is a nod to hops — the ingredient that gives beer its character — and to the

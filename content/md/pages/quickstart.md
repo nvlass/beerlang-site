@@ -6,22 +6,18 @@
 
 ## Setup
 
-1. **Clone and build:**
-   ```bash
-   git clone https://github.com/nvlass/beerlang.git
-   cd beerlang
-   make
-   ```
+1. **Install:** download a [release](/install/) and put its `bin/` on your
+   `PATH`, or build from source (`make`, then use `./bin/beerlang`).
 
 2. **Start the REPL:**
    ```bash
-   ./bl.sh           # with rlwrap (line editing + history)
-   ./bin/beerlang     # or directly
+   beerlang                # or: rlwrap beerlang, for line editing + history
    ```
 
-3. **Run a script:**
+3. **Run a script or an expression:**
    ```bash
-   ./bin/beerlang my_script.beer
+   beerlang my_script.beer
+   beerlang -e '(+ 1 2)'
    ```
 
 ## Your first session
@@ -31,7 +27,7 @@ user:1> (+ 1 2 3)
 6
 
 user:2> (defn greet [name] (str "Hello, " name "!"))
-#<function greet>
+#<fn greet>
 
 user:3> (greet "world")
 "Hello, world!"
@@ -61,6 +57,9 @@ user:5> (->> (range 1 11) (filter odd?) (reduce +))
 
 ## Data structures
 
+Vectors, maps and sets are persistent: "changing" one returns a new
+collection that shares structure with the old.
+
 ```clojure
 ;; Vectors
 [1 2 3]
@@ -71,9 +70,18 @@ user:5> (->> (range 1 11) (filter odd?) (reduce +))
 (assoc {:a 1} :b 2)     ; => {:a 1 :b 2}
 (:name {:name "Alice"}) ; => "Alice"
 
+;; Sets
+#{1 2 3}
+(conj #{1 2} 3)         ; => #{1 2 3}
+(#{1 2 3} 2)            ; => 2
+
 ;; Lists
 '(1 2 3)
 (cons 0 '(1 2 3))       ; => (0 1 2 3)
+
+;; Map destructuring
+(let [{:keys [a b] :or {b 2}} {:a 1}]
+  [a b])                ; => [1 2]
 ```
 
 ## Project management
@@ -84,7 +92,9 @@ Beerlang has built-in project management — no external tools required.
 beer new myproject    # create a new project
 cd myproject
 beer run              # calls (-main) in the :main namespace
-beer build            # create a distributable tar
+beer build            # create a distributable tar (myproject.tar)
+beer ubertar          # ... with dependencies (myproject-standalone.tar)
+beer run myproject.tar  # run a built package by its :main
 beer repl             # start a project REPL (src/ and lib/ on load path)
 ```
 
@@ -112,7 +122,8 @@ A project is defined by a `beer.edn` file:
 (u/double 21)  ; => 42
 ```
 
-Set `BEERPATH` to tell beerlang where to find libraries:
+Libraries are found in the project's `:paths`, then in `BEERPATH`, then in the
+bundled standard library. Set `BEERPATH` to add directories:
 
 ```bash
 export BEERPATH=/path/to/libs:lib
@@ -234,7 +245,8 @@ make debug    # Debug build (-g -O0)
 make repl     # Start REPL
 make clean    # Clean build artifacts
 
-beer --help   # Show all CLI commands
+beer --help       # Show all CLI commands
+beer --version    # Version and compiled-in features
 ```
 
 ## Next steps

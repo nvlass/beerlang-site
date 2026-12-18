@@ -9,6 +9,10 @@
 Beerlang is a LISP-family language that combines Clojure's elegant syntax with a
 cache-efficient stack VM, cooperative multitasking, and a distributed actor system.
 
+> **v0.1.0 is out** (2026-12-12) — pre-built binaries for macOS (Apple silicon)
+> and Linux (x86_64, arm64). [Download →](/install/) ·
+> [Release notes](https://github.com/nvlass/beerlang/releases/tag/v0.1.0)
+
 ```clojure
 (defn hello [name]
   (println (str "Hello, " name "!")))
@@ -16,13 +20,27 @@ cache-efficient stack VM, cooperative multitasking, and a distributed actor syst
 (hello "world")
 ```
 
-- **Clojure syntax** — S-expressions, keywords, vectors, maps, destructuring
+- **Clojure syntax** — persistent vectors, maps and sets, keywords, destructuring, macros
 - **Compile everything** — REPL expressions compile to bytecode, same path as files
-- **Cooperative tasks** — `spawn`, `await`, channels for lightweight concurrency
+- **Cooperative tasks** — `spawn`, `await`, channels; I/O parks the task, not the thread
 - **Distributed actors** — `beer.hive` brings Erlang-style message passing over TCP
+- **Embeddable, calls C** — `libbeerlang` runs inside your program; `beer.ffi` calls C libraries
 - **No JVM** — small native binary, fast startup
 
 [Get started →](/install/)
+
+---
+
+## Beer/OS is here!
+
+[Beer/OS](https://github.com/nvlass/beeros) boots straight into Beerlang — no Linux,
+no init system, just the Beerlang VM on the hardware (QEMU RISC-V and AArch64 for now).
+Above a thin C layer it is Beerlang all the way: a windowed desktop, REPLs, an editor,
+files and networking, all live and patchable from the REPL.
+
+[![The Beer/OS desktop: a REPL window and the Home window](/img/beeros-desktop.png)](https://github.com/nvlass/beeros)
+
+[Beer/OS on GitHub →](https://github.com/nvlass/beeros)
 
 ---
 
